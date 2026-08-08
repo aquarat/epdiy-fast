@@ -173,6 +173,18 @@ void IRAM_ATTR lcd_calculate_frame(RenderContext_t *ctx, int thread_id) {
                 };
 
                 buf = lq_current(lq);
+                if (buf == NULL) {
+                    // The queue is full, i.e. we are ahead of the output ISR.
+                    // Yield instead of busy-spinning, so equally-prioritized
+                    // work can run while we wait for a free slot.
+                    // taskYIELD() rather than vTaskDelay(1): the ISR drains
+                    // one line every ~13 us, so a full 32-line queue only
+                    // buys ~420 us of slack -- far less than a FreeRTOS tick
+                    // (1-10 ms), which a blocking delay could sleep for and
+                    // thereby underrun the queue (see epdiy-fast tuning doc,
+                    // feed-task priority fix).
+                    taskYIELD();
+                }
             }
             memset(buf, 0x00, lq->element_size);
             lq_commit(lq);
@@ -196,6 +208,11 @@ void IRAM_ATTR lcd_calculate_frame(RenderContext_t *ctx, int thread_id) {
             };
 
             buf = lq_current(lq);
+            if (buf == NULL) {
+                // Queue full: yield instead of busy-spinning. See the
+                // rationale at the yield in the skipped-line loop above.
+                taskYIELD();
+            }
         }
 
         (*input_calc_func)(lp, buf, ctx->conversion_lut, ctx->display_width);

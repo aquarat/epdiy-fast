@@ -323,8 +323,14 @@ void epd_renderer_init(enum EpdInitOptions options) {
             render_context.display_width, MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL
         );
         assert(render_context.feed_line_buffers[i] != NULL);
+        // configMAX_PRIORITIES is not a valid task priority (valid range is
+        // 0..configMAX_PRIORITIES - 1); FreeRTOS silently clamps it to the
+        // maximum, tying the feed tasks with the highest-priority system
+        // tasks on both cores. Use an explicit, in-range high priority
+        // instead that still leaves headroom for time-critical system tasks
+        // (see epdiy-fast tuning doc, feed-task priority fix).
         RTOS_ERROR_CHECK(xTaskCreatePinnedToCore(
-            render_thread, "epd_prep", 1 << 12, (void*)i, configMAX_PRIORITIES,
+            render_thread, "epd_prep", 1 << 12, (void*)i, configMAX_PRIORITIES - 5,
             &render_context.feed_tasks[i], i
         ));
     }
