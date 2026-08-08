@@ -140,6 +140,18 @@ enum EpdDrawError epd_hl_update_area(EpdiyHighlevelState* state, enum EpdDrawMod
 
   uint32_t t2 = esp_timer_get_time() / 1000;
 
+  // Only sync the difference-tracking state (back_fb) with the front
+  // framebuffer if the draw actually happened. If epd_draw_base failed
+  // (e.g. EPD_DRAW_MODE_NOT_FOUND), nothing was driven to the panel, but
+  // syncing anyway would make this state claim the glass already shows
+  // the new content -- every subsequent diff of it would be empty, so
+  // nothing ever redraws and the panel stays stale until reboot. Leaving
+  // the state untouched lets the next update retry the full difference
+  // (see epdiy-fast tuning doc, highlevel error-path fix).
+  if (err != EPD_DRAW_SUCCESS) {
+    return err;
+  }
+
   diff_area.x = 0;
   diff_area.y = 0;
   diff_area.width = epd_width();
