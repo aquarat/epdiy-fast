@@ -265,21 +265,7 @@ void epd_renderer_init(enum EpdInitOptions options) {
     if (options & EPD_LUT_1K) {
         lut_size = 1 << 10;
     } else if (options & EPD_LUT_64K) {
-#ifdef RENDER_METHOD_LCD
-        // On the LCD render method (ESP32-S3), calculate_lut() takes the
-        // PIE vector path for MODE_PACKING_1PPB_DIFFERENCE draws, which
-        // only ever reads a 1 KB padded LUT -- the remaining 63 KB of a
-        // 64 KB allocation are never used, but would occupy internal RAM
-        // also needed for line queues and bounce buffers. Allocate only
-        // what this render method actually uses (see epdiy-fast tuning
-        // doc, EPD_LUT_1K finding). Non-PIE 64 KB lookups (2PPB packing /
-        // MODE_FORCE_NO_PIE) already fail gracefully with
-        // EPD_DRAW_LOOKUP_NOT_IMPLEMENTED for a 1 KB LUT, exactly as with
-        // EPD_OPTIONS_DEFAULT on this target.
-        lut_size = 1 << 10;
-#else
         lut_size = 1 << 16;
-#endif
     } else if (options == EPD_OPTIONS_DEFAULT) {
 #ifdef RENDER_METHOD_LCD
         lut_size = 1 << 10;
