@@ -125,15 +125,63 @@ enum EpdDrawError epd_hl_update_area(EpdiyHighlevelState* state, enum EpdDrawMod
   );
   
   if (diff_area.height == 0 || diff_area.width == 0) {
-      return EPD_DRAW_SUCCESS;
+      // Nothing changed since the last drive. For a DU partial that is a
+      // true no-op. For the quality modes (GL16/GC16) it is NOT: the app's
+      // lazy ghost cleans (D33/D34/D35) deliberately post them with an
+      // UNCHANGED framebuffer — their entire job is re-driving pixels
+      // already at their target gray so the waveform erases accumulated DU
+      // ghosting. This early-out silently swallowed every such clean: the
+      // worker reported success, the app's ghost-debt ledger zeroed, and
+      // the glass kept its dirty-DU rendering (glass report 2026-08-10:
+      // the menu's quiet GC16 "never fires"; only the menu Refresh action
+      // — whose tap always dirties cells first — visibly worked).
+      if ((mode & MODE_UNKNOWN_WAVEFORM) == MODE_DU) {
+          return EPD_DRAW_SUCCESS;
+      }
+      // Quality pass over unchanged content: the difference buffer IS
+      // fully populated for the area (from == to per pixel; the interlace
+      // fills it regardless of dirtyness) — all that is missing is
+      // dirtyness, which gates both the feed's per-line skip and the
+      // per-column masks. Mark the whole area dirty and drive it.
+      int y0 = area.y > 0 ? area.y : 0;
+      int y_end = area.y + area.height;
+      if (y_end > epd_height()) {
+          y_end = epd_height();
+      }
+      for (int l = y0; l < y_end; l++) {
+          state->dirty_lines[l] = true;
+      }
+      int x0 = area.x > 0 ? area.x : 0;
+      int x_end = area.x + area.width;
+      if (x_end > epd_width()) {
+          x_end = epd_width();
+      }
+      for (int x = x0; x < x_end; x++) {
+          state->dirty_columns[x / 2] |= (x % 2) ? 0xF0 : 0x0F;
+      }
+      diff_area.x = x0;
+      diff_area.y = y0;
+      diff_area.width = x_end - x0;
+      diff_area.height = y_end - y0;
   }
 
   uint32_t t1 = esp_timer_get_time() / 1000;
+
+  // Panel-coordinate row just past the last dirty one, captured before the
+  // crop is widened below — the truncate stage only clocks frames this far.
+  int dirty_end_y = diff_area.y + diff_area.height;
 
   diff_area.x = 0;
   diff_area.y = 0;
   diff_area.width = epd_width();
   diff_area.height = epd_height();
+  if (epd_get_scan_truncation() && dirty_end_y < epd_height()) {
+    // Vertical prefix crop: scan-out still starts at the top of the panel
+    // (clean rows above the dirty rect are fed as no-op lines, exactly as
+    // before), but each frame ends after the last dirty row instead of the
+    // panel bottom. Rows never clocked keep their latched content.
+    diff_area.height = dirty_end_y;
+  }
 
   enum EpdDrawError err = EPD_DRAW_SUCCESS;
   err = epd_draw_base(epd_full_screen(), state->difference_fb, diff_area, MODE_PACKING_1PPB_DIFFERENCE | mode, temperature, state->dirty_lines, state->dirty_columns, state->waveform);
